@@ -21,6 +21,10 @@ bool ExecuteMotionPlan::setGoal(Goal& goal)
 {
     RCLCPP_INFO(logger(), "Setting JointTrajectory Goal for Robot Motion Execution");
     goal.trajectory = getBTInput<trajectory_msgs::msg::JointTrajectory>(this, JOINT_TRAJECTORY_INPUT_PORT_KEY);
+    for (auto& point : goal.trajectory.points)
+    {
+        point.effort.clear();
+    }
     RCLCPP_INFO(logger(), "Goal Set");
     return true;
 }
