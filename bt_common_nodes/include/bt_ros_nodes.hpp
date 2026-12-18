@@ -95,6 +95,29 @@ public:
 };
 
 /**
+ * @brief The AppendStartState class
+ * Subscriber Node that listens for the latest JointState message and replaces
+ * the start state of a given JointTrajectory with the latest joint positions.
+ */
+class AppendStartState : public BT::RosTopicSubNode<sensor_msgs::msg::JointState>
+{
+
+public:
+  inline static std::string MOTION_PLAN_PORT_KEY = "motion_plan";
+  inline static std::string VELOCITY_PORT_KEY = "max_velocity";
+  
+  inline static BT::PortsList providedPorts()
+  {
+      return providedBasicPorts({ BT::BidirectionalPort<trajectory_msgs::msg::JointTrajectory>(MOTION_PLAN_PORT_KEY), BT::InputPort<float>(VELOCITY_PORT_KEY)});
+  }
+
+  using RosTopicSubNode<sensor_msgs::msg::JointState>::RosTopicSubNode;
+
+  BT::NodeStatus onTick(const typename sensor_msgs::msg::JointState::SharedPtr& last_msg) override;
+};
+
+
+/**
  * @brief The CheckAtDestination class
  * Subscriber Node that listens for the latest JointState message and checks
  * if the robot has reached the final position of a given JointTrajectory.

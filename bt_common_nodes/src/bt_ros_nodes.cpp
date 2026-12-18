@@ -80,6 +80,64 @@ BT::NodeStatus ReplaceStartState::onTick(const typename sensor_msgs::msg::JointS
     return BT::NodeStatus::FAILURE;
 }
 
+BT::NodeStatus AppendStartState::onTick(const typename sensor_msgs::msg::JointState::SharedPtr& last_msg)
+{
+    auto trajectory = getBTInput<trajectory_msgs::msg::JointTrajectory>(this, MOTION_PLAN_PORT_KEY);
+    if (!last_msg)
+        return BT::NodeStatus::FAILURE;
+
+    const auto& latest_joint_state_ = *last_msg;
+
+    trajectory_msgs::msg::JointTrajectoryPoint start_point;
+    start_point.positions.resize(trajectory.joint_names.size());
+    start_point.velocities.assign(trajectory.joint_names.size(), 0.0);
+    start_point.accelerations.assign(trajectory.joint_names.size(), 0.0);
+    start_point.effort.assign(trajectory.joint_names.size(), 0.0);
+    start_point.time_from_start = rclcpp::Duration::from_seconds(0.0);
+
+    for (std::size_t i = 0; i < trajectory.joint_names.size(); ++i)
+    {
+        const std::string& name = trajectory.joint_names[i];
+        auto it = std::find(latest_joint_state_.name.begin(), latest_joint_state_.name.end(), name);
+        if (it == latest_joint_state_.name.end())
+            throw std::runtime_error("Failed to find joint '" + name + "' in latest joint state message");
+
+        auto idx = std::distance(latest_joint_state_.name.begin(), it);
+        start_point.positions[i] = latest_joint_state_.position[idx];
+    }
+
+    if (!trajectory.points.empty())
+    {
+        // Tune these parameters as needed
+        const double max_velocity = getBTInput<float>(this, VELOCITY_PORT_KEY);
+        const double min_time_offset = 0.05; // seconds (prevents near-zero/duplicate timestamps)
+
+        double max_distance = 0.0;
+        const auto& first_plan_point = trajectory.points.front();
+        for (std::size_t i = 0; i < trajectory.joint_names.size(); ++i)
+        {
+            double dist = std::abs(first_plan_point.positions[i] - start_point.positions[i]);
+            if (dist > max_distance)
+                max_distance = dist;
+        }
+
+        // Calculate required duration and clamp to a safe minimum
+        double offset_sec = std::max(max_distance / max_velocity, min_time_offset);
+        const auto time_offset = rclcpp::Duration::from_seconds(offset_sec);
+
+        for (auto& pt : trajectory.points)
+        {
+            pt.time_from_start = rclcpp::Duration(pt.time_from_start) + time_offset;
+        }
+    }
+
+    trajectory.points.insert(trajectory.points.begin(), start_point);
+
+    setOutput(MOTION_PLAN_PORT_KEY, trajectory);
+    return BT::NodeStatus::SUCCESS;
+}
+
+
 BT::NodeStatus CheckAtDestination::onTick(const typename sensor_msgs::msg::JointState::SharedPtr& last_msg)
 {
     RCLCPP_INFO(logger(), "Entering");
